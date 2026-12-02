@@ -1,0 +1,13 @@
+{
+  "section": "YS-IC",
+  "distance_m": 1900,
+  "inventory": [
+    {"id": "YS_TRIANGLE_BRANCH", "chainage_m": 800, "evidence": "KTDB 2014 report table 1-10", "status": "historical chainage confirmed; current detailed layout not confirmed", "operational_graph_enabled": false, "reason": "Exact crossing topology and train-specific branch usage unknown; do not impose branch conflicts on every through train"}
+  ],
+  "historical_operating_rule": {"document": "광역철도 운전취급 세칙 제74조", "scope": "경부 제3본선에서 경원선으로 운행하는 삼각선 경유 열차", "rule_summary": "삼각선 내부 개통대기·대피 목적 정차 금지", "current_validity_verified": false},
+  "operational_target_scenarios": {"baseline": {"yongsan_target_kmh": null}, "zone800": {"yongsan_target_kmh": 30, "yongsan_target_extent_m": 800}, "zone1900": {"yongsan_target_kmh": 45, "yongsan_target_extent_m": 1900}},
+  "services": ["ITX", "KTX"],
+  "default": "baseline",
+  "sources": ["https://www.ktdb.go.kr/DATA/pblcte/20160308061209589.pdf", "https://rail.dyu.ac.kr/?action=kboard_file_download&file=file1&kboard-file-download-nonce=4c0f522805&uid=1094", "https://www.kr.or.kr/boardCnts/view.do?boardID=52&boardSeq=1103452"],
+  "not_verified": ["current turnout positions and numbers", "official speed limits", "track curvature and gradient", "train-specific route", "observation timestamp location"]
+}

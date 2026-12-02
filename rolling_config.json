@@ -1,0 +1,9 @@
+{
+  "version": "4.8-research",
+  "engine": "rolling_simulator.py",
+  "config": {"group_blocks": 3, "dt": 1.0, "lookahead_m": 200.0, "station_clear_s": 20.0, "max_delay_s": 7200.0, "headway": {"mode": "fixed", "fixed_s": 180}, "stochastic_enabled": false, "seed": 42, "entry_jitter_max_s": 0.0, "dwell_jitter_max_s": 0.0},
+  "authority": "fixed experimental signal groups with rolling grant; locally oldest request first; all protected resources locked atomically; merge groups at junction approach zones",
+  "vehicle_turnaround": "not integrated; existing infrastructure and terminal clearance proxy retained",
+  "randomness": "disabled by default; optional bounded uniform jitter is an uncalibrated research scenario",
+  "scope": "research simulation only; not actual signal control, actual railway safety certification or an optimizer"
+}

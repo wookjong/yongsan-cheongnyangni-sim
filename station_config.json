@@ -1,0 +1,10 @@
+{
+ "engine":"station_simulator.py",
+ "station_mode":"procedural",
+ "stochastic_enabled":false,
+ "group_blocks":3,"dt":1,"headway_s":180,
+ "phases":["settle_s","open_s","passenger_s","warning_s","close_s","check_s"],
+ "mode_definitions":{"legacy":"v4.8 exact dwell including track proxies","planned":"ordinary process plus scheduled dwell floor","procedural":"transfer-station process extension, research assumption","busy":"longer passenger handling sensitivity, not calibrated"},
+ "phase_overrides":"Python Config(phase_overrides={(train_id,station_code): Phases(...)})",
+ "scope":"station procedures and waiting are distinct; no actual measured local door timing, no passenger counts, no turnaround extension, no optimizer; future stochastic options remain disabled"
+}

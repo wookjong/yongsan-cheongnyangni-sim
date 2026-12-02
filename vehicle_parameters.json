@@ -1,0 +1,98 @@
+{
+  "default_mode": "traction",
+  "vehicles": {
+    "GJ": {
+      "name": "321/331000 representative",
+      "mass_t": 320,
+      "powered_t": 160,
+      "cars": 8,
+      "length_m": 160,
+      "power_kw": 4400,
+      "start_accel_kmh_s": 3,
+      "resistance": "emu_surface",
+      "max_force_kn": null,
+      "adhesion": "emu",
+      "efficiency": 0.9
+    },
+    "BD": {
+      "name": "351000 representative",
+      "mass_t": 240,
+      "powered_t": 120,
+      "cars": 6,
+      "length_m": 120,
+      "power_kw": 2400,
+      "start_accel_kmh_s": 3,
+      "resistance": "emu_surface",
+      "max_force_kn": null,
+      "adhesion": "emu",
+      "efficiency": 0.9
+    },
+    "ITX": {
+      "name": "368000",
+      "mass_t": 360,
+      "powered_t": 180,
+      "cars": 8,
+      "length_m": 162,
+      "power_kw": 4000,
+      "start_accel_kmh_s": 2,
+      "resistance": "itx",
+      "max_force_kn": null,
+      "adhesion": "emu",
+      "efficiency": 0.9
+    },
+    "KTX": {
+      "name": "EMU-260",
+      "mass_t": 318,
+      "powered_t": 212,
+      "cars": 6,
+      "length_m": 150.5,
+      "power_kw": 6077.4539568,
+      "start_accel_kmh_s": 2,
+      "resistance": "emu_surface",
+      "max_force_kn": 226,
+      "adhesion": "emu",
+      "efficiency": 0.9
+    },
+    "FRT": {
+      "name": "8500 plus assumed consist",
+      "mass_t": 1000,
+      "powered_t": 132,
+      "cars": 20,
+      "length_m": 400,
+      "power_kw": 6600,
+      "start_accel_kmh_s": 1,
+      "resistance": "generic",
+      "max_force_kn": 450,
+      "adhesion": "ac",
+      "efficiency": 0.9
+    }
+  },
+  "sources": {
+    "S05": "https://info.korail.com/infoeng/contents.do?key=1610",
+    "S15": "https://railway.or.kr/file/conference/2012_02/down/KSR2012A205.pdf",
+    "S14": "https://railway.or.kr/Papers_Conference/201611/pdf/KSR2016A140.pdf",
+    "S16": "https://www.kais99.org/jkais/journal/Vol16No11/p82/ef/ef.pdf",
+    "KTX_official": "https://info.korail.com/info/contents.do?key=1505",
+    "locomotive": "https://www.kea.kr/elechistory/access/ecatalogt.php?Dir=54&callmode=&catimage=&eclang=ko&start=802&um=t"
+  },
+  "assumptions": {
+    "GJ": "320 t, powered mass 160 t, 160 m assumed; power and starting acceleration from supplied CSV",
+    "BD": "240 t, powered mass 120 t, 120 m assumed from 6 cars",
+    "ITX": "360 t, 162 m, ~4000 kW official; powered mass 180 t assumed; starting acceleration 2 km/h/s inherited",
+    "KTX": "318 t, 150.5 m, 8150 mechanical hp conversion; 212 t powered assumed; 226 kN CSV unverified; 2 km/h/s inherited; surface EMU resistance transfer only",
+    "FRT": "8500 132 t, 6600 kW; 1000 t full consist/20 cars/400 m assumed, disabled in default traction mode; resistance generic EMU proxy, not freight-specific",
+    "all": "efficiency .9 assumed; S16 conventional adhesion and rotational mass factors transferred, not calibrated; flat track; existing service brake rates and speed limits remain",
+    "heavy": "all vehicle and powered mass multiplied by 1.15; uniform mass sensitivity not passenger loading distribution",
+    "line1": "10-car S14 measured regression scaled by car count / 10; sensitivity only",
+    "coasting": "resistance-based acceleration function available, no coasting control integrated",
+    "stochastic": "disabled; no turnback extension or optimizer"
+  },
+  "modes": [
+    "legacy",
+    "traction",
+    "traction_heavy",
+    "traction_freight",
+    "traction_ktx_csv",
+    "traction_line1"
+  ]
+}

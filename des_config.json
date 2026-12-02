@@ -1,0 +1,15 @@
+{
+  "version": "4.7-research",
+  "infrastructure": "yongsan_cheongnyangni_network_v4_6.json",
+  "engine": "des_simulator.py",
+  "authority": "atomic timed reservation to next scheduled stop or explicitly forced signal stop",
+  "request_order": "local ready timestamp, train ID tie-break; fixed routes; no optimization",
+  "headway": {"default_s": 180, "sensitivity_s": [120, 180, 240], "matrix": "inherited from v4.6"},
+  "signal_positions": "unknown; no forced signal stops in public timetable experiment",
+  "route_setup_s": 0,
+  "release_model": "v4.6 conservative tail and adjacent block proxy, not verified interlocking",
+  "open_reservations": "destination and any dependent resources until next movement authority; not forecasted using future departures",
+  "disturbance_model": "exogenous extension of dwell at ready event; not a fitted distribution",
+  "failure": "blocked if no finite event; limit if iteration/delay bound; invalid if final validator fails",
+  "limitations": ["no mid-segment replanning", "no automatic overtaking/route choice", "no vehicle circulation/turnaround pairing in DES", "no verified signals, speed limits, or train movements", "terminal exit proxy inherited", "station authority overconservative for express trains"]
+}

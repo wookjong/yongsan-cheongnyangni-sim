@@ -1,0 +1,37 @@
+{
+  "v412": [
+    null,
+    null,
+    800
+  ],
+  "shared400": [
+    70,
+    70,
+    400
+  ],
+  "directional400": [
+    70,
+    60,
+    400
+  ],
+  "shared800": [
+    70,
+    70,
+    800
+  ],
+  "directional800": [
+    null,
+    70,
+    800
+  ],
+  "shared1900": [
+    null,
+    null,
+    1900
+  ],
+  "directional1900": [
+    null,
+    null,
+    1900
+  ]
+}
