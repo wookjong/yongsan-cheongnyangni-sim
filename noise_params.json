@@ -1,0 +1,103 @@
+{
+ "_note": "entry.ITX_*/KTX_*/day_sigma: fitted by `python noise_model.py fit` (Sep-Oct 2026). metro parts: PROVISIONAL (2026-12-02 07-09 realtime, work-to-rule day) - not calibrated.",
+ "day_sigma": 0.232,
+ "train_sigma": 0.5,
+ "entry": {
+  "metro": {
+   "enabled": false,
+   "p0": 0.5,
+   "median_s": 30,
+   "sigma": 1.0,
+   "source": "structure only; no normal-day metro boundary data"
+  },
+  "ITX_DN": {
+   "p0": 0.815,
+   "median_s": 60.0,
+   "sigma": 0.567,
+   "n": 720,
+   "source": "Sep-Oct 2026 weekday Korail actual-plan (minute res.)"
+  },
+  "ITX_UP": {
+   "p0": 0.376,
+   "median_s": 120.0,
+   "sigma": 0.646,
+   "n": 720,
+   "source": "Sep-Oct 2026 weekday Korail actual-plan (minute res.)"
+  },
+  "KTX_DN": {
+   "p0": 0.761,
+   "median_s": 60.0,
+   "sigma": 0.571,
+   "n": 920,
+   "source": "Sep-Oct 2026 weekday Korail actual-plan (minute res.)"
+  },
+  "KTX_UP_departure": {
+   "p0": 0.111,
+   "median_s": 90.0,
+   "sigma": 0.849,
+   "n": 920,
+   "source": "CR departure delay (may include waiting in the corridor)"
+  },
+  "KTX_UP_arrival": {
+   "p0": 0.316,
+   "median_s": 90.0,
+   "sigma": 0.849,
+   "n": 920,
+   "source": "CR arrival delay = dep delay - (actual dwell - 2024 planned dwell)"
+  }
+ },
+ "dwell": {
+  "metro": {
+   "enabled": true,
+   "source": "PROVISIONAL: 2026-12-02 07-09 arrival->arrival excess over model (+8 s/stop minor, +20 s major, ~2%/stop events of 2-6 min); work-to-rule day",
+   "minor": {
+    "peak": {
+     "mean_s": 8,
+     "p_event": 0.02,
+     "event_median_s": 150,
+     "event_sigma": 0.5
+    },
+    "offpeak": {
+     "mean_s": 4,
+     "p_event": 0.01,
+     "event_median_s": 150,
+     "event_sigma": 0.5
+    }
+   },
+   "major": {
+    "peak": {
+     "mean_s": 20,
+     "p_event": 0.02,
+     "event_median_s": 150,
+     "event_sigma": 0.5
+    },
+    "offpeak": {
+     "mean_s": 10,
+     "p_event": 0.01,
+     "event_median_s": 150,
+     "event_sigma": 0.5
+    }
+   }
+  },
+  "ITX": {
+   "enabled": false,
+   "source": "not dwell: Sep-Oct on-time peak ITX UP loss is largest for the NON-STOP pattern CR|YS (+164 s), so it is running/blocking, not boarding",
+   "minor": {
+    "peak": {
+     "mean_s": 0
+    },
+    "offpeak": {
+     "mean_s": 0
+    }
+   },
+   "major": {
+    "peak": {
+     "mean_s": 0
+    },
+    "offpeak": {
+     "mean_s": 0
+    }
+   }
+  }
+ }
+}

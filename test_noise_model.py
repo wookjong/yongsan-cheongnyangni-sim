@@ -1,0 +1,52 @@
+"""Tests for noise_model.py and the noise mode of simulate_timetable.py."""
+import csv,tempfile,unittest,copy
+from pathlib import Path
+import noise_model as NM
+import simulate_timetable as TT
+from test_timetable_input import write,gj_dn
+
+class NoiseModelTest(unittest.TestCase):
+    def setUp(self):self.p=NM.load()
+
+    def test_reproducible_and_nonnegative(self):
+        a=NM.Noise(self.p,'k|1');b=NM.Noise(self.p,'k|1');c=NM.Noise(self.p,'k|2')
+        va=[a.entry('KTX','UP') for _ in range(200)];vb=[b.entry('KTX','UP') for _ in range(200)]
+        self.assertEqual(va,vb);self.assertTrue(all(v>=0 for v in va))
+        self.assertNotEqual(va,[c.entry('KTX','UP') for _ in range(200)])
+
+    def test_ktx_up_arrival_source_has_more_on_time(self):
+        # fitted: the CR arrival delay is zero more often than the CR departure delay (dwell absorbs lateness)
+        e=self.p['entry'];self.assertGreater(e['KTX_UP_arrival']['p0'],e['KTX_UP_departure']['p0'])
+
+    def test_disabled_components_give_zero(self):
+        p=copy.deepcopy(self.p);p['dwell']['metro']['enabled']=False;p['entry']['metro']['enabled']=False
+        n=NM.Noise(p,1);self.assertEqual(n.dwell('T','GJ','WS',8),0.);self.assertEqual(n.entry('GJ','DN'),0.)
+        self.assertEqual(NM.Noise(self.p,1).dwell('T','KTX','CR',8),0.)
+
+    def test_scale_zero_removes_noise(self):
+        n=NM.Noise(self.p,3,scale=0.)
+        self.assertEqual(sum(n.entry('ITX','UP') for _ in range(50)),0.)
+        self.assertEqual(sum(n.dwell('T','GJ','WS',8) for _ in range(50)),0.)
+
+    def test_dwell_noise_reaches_engine_and_delays_train(self):
+        p=copy.deepcopy(self.p);g=p['dwell']['metro']
+        for grp in ('minor','major'):
+            for per in ('peak','offpeak'):g[grp][per]=dict(mean_s=200.,p_event=0.)
+        with tempfile.TemporaryDirectory() as d:
+            pp=Path(d)/'p.json';import json;pp.write_text(json.dumps(p),encoding='utf-8')
+            base,_=TT.simulate(write(gj_dn('G1',8*3600),d),Path(d)/'a',quiet=True)
+            nz,_=TT.simulate(write(gj_dn('G1',8*3600),d),Path(d)/'b',seed=1,delays='noise',noise_params=pp,quiet=True)
+            self.assertEqual(nz['violations'],0);self.assertGreater(nz['dwell_noise_total_s'],100.)
+            self.assertGreater(nz['exit_delay_by_type']['완행']['mean_s'],base['exit_delay_by_type']['완행']['mean_s']+60.)
+
+    def test_ktx_up_arrival_mode_keeps_departure_target(self):
+        rows=[['K1','KTX','상행','청량리','08:00:00','08:03:00','정차','',''],['K1','KTX','상행','용산','08:17:00','','통과','','']]
+        with tempfile.TemporaryDirectory() as d:
+            cfg=TT.s.Config(**vars(TT.profile('transfer_integrated_low',dt=2)))
+            reqs,dep_t,arr_t,info=TT.build(TT.load_timetable(write(rows,d)),cfg)
+            r2,exo,_=TT.apply_noise(reqs,dep_t,arr_t,info,'x|5',0.,self.p,'arrival')
+            self.assertEqual(dep_t[('K1','CR')],8*3600+180.)                 # planned departure unchanged
+            self.assertEqual(r2[0].train.dwell_override_s['CR'],TT.KTX_MIN_DWELL_CR)
+            self.assertAlmostEqual(r2[0].entry_s,reqs[0].entry_s+exo['K1'])
+
+if __name__=='__main__':unittest.main()

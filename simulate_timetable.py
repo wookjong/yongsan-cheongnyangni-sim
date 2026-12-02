@@ -10,6 +10,10 @@
   --rec F       ITX 회복률 0~1 (늦게 진입한 지연 중 F만큼 구간 안에서 줄임)
   --plot H1-H2  시간-거리 그림(예: 7-10)
   --seed-key K  지연 표본 난수 키(선택). p5_propagation과 같은 표본을 쓰려면 그 날짜(YYYYMMDD)
+  --delays M    bootstrap(기본: 9~10월 실측 날짜 블록에서 ITX·KTX 진입 지연을 뽑음) / noise(모수 노이즈, noise_model.py:
+                하루 계수 + 종별 진입 지연 + 정차역 추가 정차시간; noise_params.json, 광역 부분은 잠정값)
+  --ktx-up-entry arrival(기본)/departure   noise일 때 KTX 상행 지연을 청량리 도착에 넣을지(출발은 모델이 정함) 출발에 넣을지
+  --noise-scale S  노이즈 전체 배율(시나리오용, 기본 1)
   권장: --seed N --pass --order 900 --rec 0.25  (v4.24 검증 설정)
 
 시간표 CSV (UTF-8 또는 CP949, 한 줄 = 한 열차가 한 역에서 갖는 시각)
@@ -165,22 +169,68 @@ def apply_delays(reqs,dep_t,arr_t,info,seed,rec,key=None):
     info['_calib_day']=samp.day
     return out,exo
 
+KTX_MIN_DWELL_CR=120.   # Sep-Oct KTX UP dwell at CR: 5th percentile 120 s (late arrivals shorten dwell: 154 vs 201 s)
+METRO=('GJ','GJX','GJ_TERM','GJX_TERM','BD')
+
+def apply_noise(reqs,dep_t,arr_t,info,seed,rec,params,ktx_up_source='arrival',scale=1.):
+    """Parametric noise (noise_model.py): entry delays for every class with an enabled component and extra dwell at
+    intermediate stops. Returns (requests, exo entry delays, {(train, station): extra dwell s})."""
+    import noise_model as NM
+    nz=NM.Noise(params,seed,scale);exo={};dwell={};out=[]
+    for q in reqs:
+        tid=q.train.id;r=info[tid];typ=r['type'];e=0.;first=r['rows'][0]['st']
+        if typ in ('ITX','KTX'):
+            e=nz.entry(typ,r['direction'],ktx_up_source)
+            if typ=='KTX' and r['direction']=='UP' and ktx_up_source=='arrival' and r['rows'][0]['stop']:
+                # delay is applied to the CR ARRIVAL; the planned CR departure stays a hold target and the dwell may
+                # shrink to KTX_MIN_DWELL_CR, so any extra departure delay is produced by the model (corridor ahead)
+                d=dict(q.train.dwell_override_s);d[first]=min(d.get(first,KTX_MIN_DWELL_CR),KTX_MIN_DWELL_CR)
+                q=replace(q,train=replace(q.train,dwell_override_s=d))
+            else:
+                share=(1.-rec) if typ=='ITX' else 1.
+                for k in [k for k in arr_t if k[0]==tid]:arr_t[k]+=e*share
+                for k in [k for k in dep_t if k[0]==tid]:dep_t[k]+=e if k[1]==first else e*share
+        elif typ in METRO:e=nz.entry(typ,r['direction'])   # metro: late entry, timetable targets unchanged (slack recovery)
+        q=replace(q,entry_s=q.entry_s+e);exo[tid]=e;out.append(q)
+        for row in r['rows'][1:-1]:
+            if not row['stop']:continue
+            t0=row['arr'] if row['arr'] is not None else row['dep']
+            x=nz.dwell(tid,r['line'],row['st'],t0/3600)
+            if x>0:dwell[(tid,row['st'])]=x
+    info['_noise_day_factor']=round(nz.day,3)
+    return out,exo,dwell
+
+def disturbances_for(reqs,dwell):
+    """(train, station) extra dwell -> engine key (train, stop track resource of the CURRENT route)."""
+    if not dwell:return {}
+    out={}
+    for q in reqs:
+        for rid in q.route:
+            R=m.R[rid]
+            if R.kind=='track' and (q.train.id,R.station) in dwell and R.station in m.effective(q.train).stops:out[(q.train.id,rid)]=dwell[(q.train.id,R.station)]
+    return out
+
 # ---------------------------------------------------------------- run
-def simulate(path,out,seed=None,passing=False,order=None,rec=0.,plot=None,quiet=False,seed_key=None):
+def simulate(path,out,seed=None,passing=False,order=None,rec=0.,plot=None,quiet=False,seed_key=None,delays='bootstrap',noise_params=None,ktx_up_source='arrival',noise_scale=1.):
     cfg=s.Config(**vars(profile('transfer_integrated_low',dt=2)))
     cfg=replace(cfg,timetable_mode='hold',driving_mode='refined',slack_fraction=1.,headway=m.HeadwayPolicy(fixed_s=120))
     tt=load_timetable(path)
     reqs,dep_t,arr_t,info=build(tt,cfg)
-    reqs,exo=apply_delays(reqs,dep_t,arr_t,info,seed,rec,seed_key)
-    calib=info.pop('_calib_day',None)
+    dwell={}
+    if seed is not None and delays=='noise':
+        import noise_model as NM
+        reqs,exo,dwell=apply_noise(reqs,dep_t,arr_t,info,seed if seed_key is None else f'{seed_key}|{seed}',rec,NM.load(noise_params),ktx_up_source,noise_scale)
+    else:reqs,exo=apply_delays(reqs,dep_t,arr_t,info,seed,rec,seed_key)
+    calib=info.pop('_calib_day',None);dayf=info.pop('_noise_day_factor',None)
+    run=lambda r,c:s.run(r,c,disturbances=disturbances_for(r,dwell),record=True)
     coupled=tuple(tid for tid,r in info.items() if r['coupled'])
     cfg=replace(cfg,departure_targets=dep_t,arrival_targets=arr_t,coupled_train_ids=coupled)
     if order is not None:cfg=replace(cfg,dispatch_policy=DP.PlannedOrder({tid:r['order_key'] for tid,r in info.items()},horizon_s=float(order)))
     passes=()
     if passing:
         lo=lambda st:m.effective(st.req.train).line
-        res,passes,_=DP.apply_sb_passing(reqs,cfg,lambda r,c:s.run(r,c,record=True),lo,m.candidate_routes)
-    else:res=s.run(reqs,cfg,record=True)
+        res,passes,_=DP.apply_sb_passing(reqs,cfg,run,lo,m.candidate_routes)
+    else:res=run(reqs,cfg)
     if res.status!='ok':raise RuntimeError(f'시뮬레이션 실패: {res.reason}')
     def exit_time(st):
         r=info[st.req.train.id]
@@ -198,7 +248,7 @@ def simulate(path,out,seed=None,passing=False,order=None,rec=0.,plot=None,quiet=
             planned_entry=fmt_time(i['planned_entry']),sim_entry=fmt_time(st.admitted),planned_exit=fmt_time(i['planned_exit']),sim_exit=fmt_time(exit_time(st)),
             exit_station=CODE2NAME[i['exit_station']],entry_delay_s=round(r['entry_delay'],1),exit_delay_s=r['exit_delay'],in_corridor_delay_s=r['endogenous'],
             request_wait_s=r['request_wait'],lost_stop_by_others_s=r['lost_stop_attributed'],other_loss_s=r['unattributed'],
-            signal_hold_s=round(st.signal_hold_s,1),station_hold_s=round(st.station_hold_s,1),timetable_hold_s=round(st.timetable_hold_s,1)))
+            dwell_noise_s=round(sum(v for (a,_),v in dwell.items() if a==tid),1),signal_hold_s=round(st.signal_hold_s,1),station_hold_s=round(st.station_hold_s,1),timetable_hold_s=round(st.timetable_hold_s,1)))
     srows=[]
     for tid,i in info.items():
         st=states[tid];rec_by={v['station']:v for v in st.stop_records.values()}
@@ -222,7 +272,8 @@ def simulate(path,out,seed=None,passing=False,order=None,rec=0.,plot=None,quiet=
     by=collections.defaultdict(list)
     for r in trows:by[r['type']].append(r['exit_delay_s'])
     def q95(v):v=sorted(v);return v[min(len(v)-1,int(round(.95*(len(v)-1))))]
-    summ=dict(timetable=str(path),n_trains=len(info),seed=seed,calib_day=calib,passing=passing,order_s=order,itx_recovery=rec,
+    summ=dict(timetable=str(path),n_trains=len(info),seed=seed,delays=None if seed is None else delays,calib_day=calib,noise_day_factor=dayf,
+              ktx_up_entry=ktx_up_source if seed is not None and delays=='noise' else None,dwell_noise_total_s=round(sum(dwell.values()),1),passing=passing,order_s=order,itx_recovery=rec,
               passes=len(passes),violations=len(res.violations),
               exit_delay_by_type={k:dict(n=len(v),mean_s=round(S.mean(v),1),p95_s=q95(v),share_5min=round(sum(x>=300 for x in v)/len(v),3),share_10min=round(sum(x>=600 for x in v)/len(v),3)) for k,v in sorted(by.items())},
               lost_stop_by_victim_blocker={f'{a}<-{b}':round(v) for (a,b),v in sorted(vb.items(),key=lambda kv:-kv[1])[:10]})
@@ -303,10 +354,12 @@ if __name__=='__main__':
     e=sub.add_parser('export');e.add_argument('date');e.add_argument('csv')
     r=sub.add_parser('run');r.add_argument('csv');r.add_argument('--out',default=None);r.add_argument('--seed',type=int);r.add_argument('--pass',dest='passing',action='store_true')
     r.add_argument('--order',type=float);r.add_argument('--rec',type=float,default=0.);r.add_argument('--plot');r.add_argument('--seed-key')
+    r.add_argument('--delays',choices=('bootstrap','noise'),default='bootstrap');r.add_argument('--noise-params');r.add_argument('--noise-scale',type=float,default=1.)
+    r.add_argument('--ktx-up-entry',choices=('arrival','departure'),default='arrival')
     a=ap.parse_args()
     try:
         if a.cmd=='export':export(a.date,a.csv)
         else:
             if not 0<=a.rec<=1:raise TimetableError('--rec는 0~1')
-            simulate(a.csv,a.out or str(P.parent/'v424_work'/('tt_'+Path(a.csv).stem)),a.seed,a.passing,a.order,a.rec,a.plot,seed_key=a.seed_key)
+            simulate(a.csv,a.out or str(P.parent/'v424_work'/('tt_'+Path(a.csv).stem)),a.seed,a.passing,a.order,a.rec,a.plot,seed_key=a.seed_key,delays=a.delays,noise_params=a.noise_params,ktx_up_source=a.ktx_up_entry,noise_scale=a.noise_scale)
     except TimetableError as ex:sys.exit(f'시간표 오류: {ex}')

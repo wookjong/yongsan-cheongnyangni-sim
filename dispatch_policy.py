@@ -103,13 +103,25 @@ def apply_sb_passing(reqs,cfg,run,line_of,candidate_routes,window_s=300.,min_wai
     Returns (result, passes, iterations). Physical/headway checks are untouched; the engine's prescribed-pass
     gate keeps the local on the loop until the fast train has entered the outbound block."""
     from dataclasses import replace
-    passes=tuple(cfg.prescribed_passes);reqs=list(reqs);it=0
+    passes=tuple(cfg.prescribed_passes);reqs=list(reqs);it=0;orig={q.train.id:q.route for q in reqs};banned=()
     res=run(reqs,cfg)
     while it<max_iter:
-        new=sb_pass_candidates(res,line_of,window_s,min_wait_s,passes)
+        new=sb_pass_candidates(res,line_of,window_s,min_wait_s,passes+banned)
         if not new:break
         locals_={a for a,b in new}
         reqs=[replace(q,route=candidate_routes(q.train.service,q.train.direction,q.train)[1]) if q.train.id in locals_ else q for q in reqs]
         passes=passes+tuple(new);cfg=replace(cfg,prescribed_passes=passes);it+=1
         res=run(reqs,cfg)
+        # v4.24 Phase 7 guard: a pass chosen from the previous iteration can deadlock when another train has slipped
+        # between the pair (local waits on the loop for a fast train that is stuck behind the intruder). Cancel the
+        # passes whose trains did not finish and re-run; runs that already finished are unaffected.
+        for _ in range(5):
+            if res.status=='ok':break
+            stuck={st.req.train.id for st in res.states if not st.done}
+            drop=tuple(pr for pr in passes if pr[0] in stuck or pr[1] in stuck)
+            if not drop:break
+            passes=tuple(pr for pr in passes if pr not in drop);banned=banned+drop
+            keep_loop={a for a,b in passes}
+            reqs=[replace(q,route=orig[q.train.id]) if q.train.id in {a for a,b in drop} and q.train.id not in keep_loop else q for q in reqs]
+            cfg=replace(cfg,prescribed_passes=passes);res=run(reqs,cfg)
     return res,passes,it
