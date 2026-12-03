@@ -6,7 +6,8 @@ import simulate_timetable as TT
 from test_timetable_input import write,gj_dn
 
 class NoiseModelTest(unittest.TestCase):
-    def setUp(self):self.p=NM.load()
+    def setUp(self):
+        self.p=NM.load();self.p['ktx_cr_dwell']['enabled']=True   # off in noise_params.json; tests exercise it
 
     def test_reproducible_and_nonnegative(self):
         a=NM.Noise(self.p,'k|1');b=NM.Noise(self.p,'k|1');c=NM.Noise(self.p,'k|2')
@@ -44,10 +45,36 @@ class NoiseModelTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             cfg=TT.s.Config(**vars(TT.profile('transfer_integrated_low',dt=2)))
             reqs,dep_t,arr_t,info=TT.build(TT.load_timetable(write(rows,d)),cfg)
-            r2,exo,_=TT.apply_noise(reqs,dep_t,arr_t,info,'x|5',0.,self.p,'arrival')
-            self.assertEqual(dep_t[('K1','CR')],8*3600+180.)                 # planned departure unchanged
+            p=copy.deepcopy(self.p);p['ktx_cr_dwell']['enabled']=False         # pre-7c rule: dwell may shrink to the minimum
+            d2=dict(dep_t);r2,exo,_=TT.apply_noise(reqs,d2,arr_t,info,'x|5',0.,p,'arrival')
+            self.assertEqual(d2[('K1','CR')],8*3600+180.)                    # planned departure unchanged
             self.assertEqual(r2[0].train.dwell_override_s['CR'],TT.KTX_MIN_DWELL_CR)
             self.assertAlmostEqual(r2[0].entry_s,reqs[0].entry_s+exo['K1'])
+
+    def test_ktx_cr_dwell_moves_departure_target(self):
+        rows=[['K1','KTX','상행','청량리','08:00:00','08:03:00','정차','',''],['K1','KTX','상행','용산','08:17:00','','통과','','']]
+        with tempfile.TemporaryDirectory() as d:
+            cfg=TT.s.Config(**vars(TT.profile('transfer_integrated_low',dt=2)))
+            reqs,dep_t,arr_t,info=TT.build(TT.load_timetable(write(rows,d)),cfg)
+            for k in range(20):
+                d2=dict(dep_t);r2,exo,_=TT.apply_noise(reqs,d2,arr_t,info,f'x|{k}',0.,self.p,'arrival')
+                y=NM.Noise(self.p,f'x|{k}').cr_extra(exo['K1'])                  # same seed -> same separate CR stream
+                self.assertAlmostEqual(d2[('K1','CR')],8*3600+180.+max(0.,exo['K1']+y))
+                self.assertEqual(r2[0].train.dwell_override_s['CR'],TT.KTX_FLOOR_DWELL_CR)
+
+    def test_cr_dwell_off_by_default(self):
+        self.assertFalse(NM.load()['ktx_cr_dwell']['enabled']);self.assertIsNone(NM.Noise(NM.load(),1).cr_extra(50.))
+
+    def test_cr_extra_bins_and_stream(self):
+        c=self.p['ktx_cr_dwell'];self.assertEqual(len(c['bins']),len(NM.CR_BINS)+1)
+        self.assertEqual([NM.cr_bin(x) for x in (-5,0,60,120,200,300,301)],[0,0,1,1,2,2,3])
+        # the CR stream does not change the entry draws (runs stay comparable with the pre-7c config)
+        a=NM.Noise(self.p,'s|1');b=NM.Noise(self.p,'s|1')
+        va=[];vb=[]
+        for _ in range(30):va.append(a.entry('KTX','UP'));a.cr_extra(va[-1])
+        for _ in range(30):vb.append(b.entry('KTX','UP'))
+        self.assertEqual(va,vb)
+        self.assertEqual(NM.Noise(self.p,'s|1',scale=0.).cr_extra(100.),0.)
 
     def test_entry_by_train_number(self):
         # a train always late in Sep-Oct (p0 0) draws > 0; an unknown number falls back to the class distribution

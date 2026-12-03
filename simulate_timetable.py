@@ -170,6 +170,7 @@ def apply_delays(reqs,dep_t,arr_t,info,seed,rec,key=None):
     return out,exo
 
 KTX_MIN_DWELL_CR=120.   # Sep-Oct KTX UP dwell at CR: 5th percentile 120 s (late arrivals shorten dwell: 154 vs 201 s)
+KTX_FLOOR_DWELL_CR=60.  # shortest observed KTX UP CR dwell (Sep-Nov, minute resolution); the departure target governs
 METRO=('GJ','GJX','GJ_TERM','GJX_TERM','BD')
 
 def apply_noise(reqs,dep_t,arr_t,info,seed,rec,params,ktx_up_source='arrival',scale=1.):
@@ -184,7 +185,13 @@ def apply_noise(reqs,dep_t,arr_t,info,seed,rec,params,ktx_up_source='arrival',sc
             if typ=='KTX' and r['direction']=='UP' and ktx_up_source=='arrival' and r['rows'][0]['stop']:
                 # delay is applied to the CR ARRIVAL; the planned CR departure stays a hold target and the dwell may
                 # shrink to KTX_MIN_DWELL_CR, so any extra departure delay is produced by the model (corridor ahead)
-                d=dict(q.train.dwell_override_s);d[first]=min(d.get(first,KTX_MIN_DWELL_CR),KTX_MIN_DWELL_CR)
+                # Phase 7c (ktx_cr_dwell present): the departure target moves to planned + max(0, e + y) with y the
+                # fitted dwell behaviour of late trains (they do not shorten the dwell), dwell floor KTX_FLOOR_DWELL_CR
+                y=nz.cr_extra(e)
+                d=dict(q.train.dwell_override_s)
+                if y is None:d[first]=min(d.get(first,KTX_MIN_DWELL_CR),KTX_MIN_DWELL_CR)
+                else:
+                    d[first]=min(d.get(first,KTX_FLOOR_DWELL_CR),KTX_FLOOR_DWELL_CR);dep_t[(tid,first)]+=max(0.,e+y)
                 q=replace(q,train=replace(q.train,dwell_override_s=d))
             else:
                 share=(1.-rec) if typ=='ITX' else 1.
