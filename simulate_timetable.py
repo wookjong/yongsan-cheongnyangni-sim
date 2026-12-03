@@ -7,6 +7,8 @@
   --seed N      ITX·KTX에 9~10월 실측에서 뽑은 진입 지연을 넣는다(같은 N이면 같은 결과). 없으면 계획대로 진입
   --pass        서빙고 대피 허용(늦은 빠른 열차가 완행을 앞지름)
   --order S     계획 진입 순서 유지, 최대 S초 대기 (가설 규칙)
+  --ktx-first H --order와 함께: 출발역에서도 계획상 앞선 KTX가 H초 안에 출발할 수 있으면 다른 열차가 첫 본선 블록을
+                먼저 쓰지 않는다 (Phase 7d 가설, dispatch_policy.KTXFirstAtMerge)
   --rec F       ITX 회복률 0~1 (늦게 진입한 지연 중 F만큼 구간 안에서 줄임)
   --plot H1-H2  시간-거리 그림(예: 7-10)
   --seed-key K  지연 표본 난수 키(선택). p5_propagation과 같은 표본을 쓰려면 그 날짜(YYYYMMDD)
@@ -191,7 +193,11 @@ def apply_noise(reqs,dep_t,arr_t,info,seed,rec,params,ktx_up_source='arrival',sc
                 d=dict(q.train.dwell_override_s)
                 if y is None:d[first]=min(d.get(first,KTX_MIN_DWELL_CR),KTX_MIN_DWELL_CR)
                 else:
-                    d[first]=min(d.get(first,KTX_FLOOR_DWELL_CR),KTX_FLOOR_DWELL_CR);dep_t[(tid,first)]+=max(0.,e+y)
+                    late=max(0.,e+y);d[first]=min(d.get(first,KTX_FLOOR_DWELL_CR),KTX_FLOOR_DWELL_CR);dep_t[(tid,first)]+=late
+                    # Phase 7d: downstream arrival (pacing) targets keep (1 - downstream_recovery) of the departure
+                    # lateness; absent = 1 (old behaviour: a late KTX runs flat out and uses the plan slack)
+                    keep=1.-params['ktx_cr_dwell'].get('downstream_recovery',1.)
+                    for k in [k for k in arr_t if k[0]==tid and k[1]!=first]:arr_t[k]+=late*keep
                 q=replace(q,train=replace(q.train,dwell_override_s=d))
             else:
                 share=(1.-rec) if typ=='ITX' else 1.
@@ -218,7 +224,7 @@ def disturbances_for(reqs,dwell):
     return out
 
 # ---------------------------------------------------------------- run
-def simulate(path,out,seed=None,passing=False,order=None,rec=0.,plot=None,quiet=False,seed_key=None,delays='bootstrap',noise_params=None,ktx_up_source='arrival',noise_scale=1.):
+def simulate(path,out,seed=None,passing=False,order=None,rec=0.,plot=None,quiet=False,seed_key=None,delays='bootstrap',noise_params=None,ktx_up_source='arrival',noise_scale=1.,ktx_first=None):
     cfg=s.Config(**vars(profile('transfer_integrated_low',dt=2)))
     cfg=replace(cfg,timetable_mode='hold',driving_mode='refined',slack_fraction=1.,headway=m.HeadwayPolicy(fixed_s=120))
     tt=load_timetable(path)
@@ -232,7 +238,10 @@ def simulate(path,out,seed=None,passing=False,order=None,rec=0.,plot=None,quiet=
     run=lambda r,c:s.run(r,c,disturbances=disturbances_for(r,dwell),record=True)
     coupled=tuple(tid for tid,r in info.items() if r['coupled'])
     cfg=replace(cfg,departure_targets=dep_t,arrival_targets=arr_t,coupled_train_ids=coupled)
-    if order is not None:cfg=replace(cfg,dispatch_policy=DP.PlannedOrder({tid:r['order_key'] for tid,r in info.items()},horizon_s=float(order)))
+    if order is not None:
+        pl={tid:r['order_key'] for tid,r in info.items()}
+        cfg=replace(cfg,dispatch_policy=DP.PlannedOrder(pl,horizon_s=float(order)) if ktx_first is None else DP.KTXFirstAtMerge(pl,horizon_s=float(order),ktx_h_s=float(ktx_first)))
+    elif ktx_first is not None:raise TimetableError('--ktx-first는 --order와 함께 써야 합니다')
     passes=()
     if passing:
         lo=lambda st:m.effective(st.req.train).line
@@ -280,7 +289,7 @@ def simulate(path,out,seed=None,passing=False,order=None,rec=0.,plot=None,quiet=
     for r in trows:by[r['type']].append(r['exit_delay_s'])
     def q95(v):v=sorted(v);return v[min(len(v)-1,int(round(.95*(len(v)-1))))]
     summ=dict(timetable=str(path),n_trains=len(info),seed=seed,delays=None if seed is None else delays,calib_day=calib,noise_day_factor=dayf,
-              ktx_up_entry=ktx_up_source if seed is not None and delays=='noise' else None,dwell_noise_total_s=round(sum(dwell.values()),1),passing=passing,order_s=order,itx_recovery=rec,
+              ktx_up_entry=ktx_up_source if seed is not None and delays=='noise' else None,dwell_noise_total_s=round(sum(dwell.values()),1),passing=passing,order_s=order,ktx_first_s=ktx_first,itx_recovery=rec,
               passes=len(passes),violations=len(res.violations),
               exit_delay_by_type={k:dict(n=len(v),mean_s=round(S.mean(v),1),p95_s=q95(v),share_5min=round(sum(x>=300 for x in v)/len(v),3),share_10min=round(sum(x>=600 for x in v)/len(v),3)) for k,v in sorted(by.items())},
               lost_stop_by_victim_blocker={f'{a}<-{b}':round(v) for (a,b),v in sorted(vb.items(),key=lambda kv:-kv[1])[:10]})
@@ -364,11 +373,11 @@ if __name__=='__main__':
     r=sub.add_parser('run');r.add_argument('csv');r.add_argument('--out',default=None);r.add_argument('--seed',type=int);r.add_argument('--pass',dest='passing',action='store_true')
     r.add_argument('--order',type=float);r.add_argument('--rec',type=float,default=0.);r.add_argument('--plot');r.add_argument('--seed-key')
     r.add_argument('--delays',choices=('bootstrap','noise'),default='bootstrap');r.add_argument('--noise-params');r.add_argument('--noise-scale',type=float,default=1.)
-    r.add_argument('--ktx-up-entry',choices=('arrival','departure'),default='arrival')
+    r.add_argument('--ktx-up-entry',choices=('arrival','departure'),default='arrival');r.add_argument('--ktx-first',type=float)
     a=ap.parse_args()
     try:
         if a.cmd=='export':export(a.date,a.csv)
         else:
             if not 0<=a.rec<=1:raise TimetableError('--rec는 0~1')
-            simulate(a.csv,a.out or str(P.parent/'v424_work'/('tt_'+Path(a.csv).stem)),a.seed,a.passing,a.order,a.rec,a.plot,seed_key=a.seed_key,delays=a.delays,noise_params=a.noise_params,ktx_up_source=a.ktx_up_entry,noise_scale=a.noise_scale)
+            simulate(a.csv,a.out or str(P.parent/'v424_work'/('tt_'+Path(a.csv).stem)),a.seed,a.passing,a.order,a.rec,a.plot,seed_key=a.seed_key,delays=a.delays,noise_params=a.noise_params,ktx_up_source=a.ktx_up_entry,noise_scale=a.noise_scale,ktx_first=a.ktx_first)
     except TimetableError as ex:sys.exit(f'시간표 오류: {ex}')

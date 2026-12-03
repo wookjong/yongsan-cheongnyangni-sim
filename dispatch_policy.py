@@ -48,6 +48,32 @@ class PlannedOrder(Policy):
         return None
     def describe(self):return f'{self.name}(h={self.h:.0f})'
 
+class KTXFirstAtMerge(PlannedOrder):
+    """PlannedOrder + (Phase 7d hypothesis) the planned order also holds at the first main-line block when trains are
+    ALREADY in the corridor start station: a non-KTX train may not take the merge block while a KTX planned before it
+    on the same merge block has not been granted it yet and will be ready to leave within `ktx_h_s`.
+    Why: PlannedOrder only orders the corridor ENTRY. A late KTX UP enters CR first, but the local held behind it
+    has a 1-min dwell and leaves CR first, so the KTX follows it through the corridor (Oct, very late KTX: model
+    +198 s in the corridor, observed +7 s)."""
+    name='ktx_first_at_merge'
+    def __init__(self,planned,horizon_s=300.,ktx_h_s=180.):super().__init__(planned,horizon_s);self.kh=float(ktx_h_s)
+    @staticmethod
+    def _gi(s,rid):
+        return next((g for g,grp in enumerate(s.groups) if any(s.spans[i].rid==rid for i in grp)),None)
+    def hold(self,s,now,states):
+        r=super().hold(s,now,states)
+        if r or s.group<0 or m.effective(s.req.train).line=='KTX':return r
+        tid=s.req.train.id;p=self.planned.get(tid);mb=self.merge_block(s)
+        if p is None or self._gi(s,mb)!=s.group+1:return None
+        for o in states:
+            if o is s or o.done or m.effective(o.req.train).line!='KTX' or self.merge_block(o)!=mb:continue
+            q=self.planned.get(o.req.train.id);g=self._gi(o,mb)
+            if q is None or q>=p or g is None or o.group>=g:continue
+            ready=max(o.ready,o.dwell_until) if o.group>=0 else o.ready
+            if ready<=now+self.kh:return ('POLICY_KTX_FIRST',o.req.train.id,mb,s.req.route[0])
+        return None
+    def describe(self):return f'{self.name}(h={self.h:.0f},ktx_h={self.kh:.0f})'
+
 class DelayedFirst(Policy):
     """Among simultaneous requests, the train most behind its planned entry first. Hypothesis."""
     name='delayed_first'

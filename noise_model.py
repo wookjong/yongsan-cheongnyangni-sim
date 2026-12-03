@@ -23,6 +23,9 @@ Noise design (all delays >= 0; early running is not noise — ITX recovery `--re
                   unchanged and runs stay comparable with the previous config.
                   OFF by default: on the Sep->Oct split the mean moves from -34 s to +23 s but very late KTX then
                   lose far too much in the corridor (dispatch does not favour them; see README Phase 7c).
+                  `downstream_recovery` (Phase 7d, absent = 1): share of the departure lateness a late KTX may
+                  recover before 용산 (0 = downstream targets shifted by it; Sep data: no recovery). Used with
+                  simulate_timetable --ktx-first (config H, README Phase 7d).
   3. dwell noise  extra dwell at scheduled intermediate stops (engine `disturbances`; slack before a
                   departure target absorbs it):
                   per stop = train_factor * Exp(mean[group, peak]) + Bernoulli(p_event) * lognormal(event)

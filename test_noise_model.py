@@ -65,6 +65,19 @@ class NoiseModelTest(unittest.TestCase):
     def test_cr_dwell_off_by_default(self):
         self.assertFalse(NM.load()['ktx_cr_dwell']['enabled']);self.assertIsNone(NM.Noise(NM.load(),1).cr_extra(50.))
 
+    def test_ktx_downstream_recovery(self):
+        rows=[['K1','KTX','상행','청량리','08:00:00','08:03:00','정차','',''],['K1','KTX','상행','용산','08:17:00','','통과','','']]
+        with tempfile.TemporaryDirectory() as d:
+            cfg=TT.s.Config(**vars(TT.profile('transfer_integrated_low',dt=2)))
+            reqs,dep_t,arr_t,info=TT.build(TT.load_timetable(write(rows,d)),cfg)
+            ys=[k for k in arr_t if k[0]=='K1' and k[1]!='CR'];self.assertTrue(ys)
+            for rec,keep in ((None,0.),(0.,1.),(0.5,.5)):
+                p=copy.deepcopy(self.p)
+                if rec is not None:p['ktx_cr_dwell']['downstream_recovery']=rec
+                d2=dict(dep_t);a2=dict(arr_t);TT.apply_noise(reqs,d2,a2,info,'x|3',0.,p,'arrival')
+                late=d2[('K1','CR')]-dep_t[('K1','CR')]
+                for k in ys:self.assertAlmostEqual(a2[k]-arr_t[k],late*keep)
+
     def test_cr_extra_bins_and_stream(self):
         c=self.p['ktx_cr_dwell'];self.assertEqual(len(c['bins']),len(NM.CR_BINS)+1)
         self.assertEqual([NM.cr_bin(x) for x in (-5,0,60,120,200,300,301)],[0,0,1,1,2,2,3])
