@@ -49,4 +49,13 @@ class NoiseModelTest(unittest.TestCase):
             self.assertEqual(r2[0].train.dwell_override_s['CR'],TT.KTX_MIN_DWELL_CR)
             self.assertAlmostEqual(r2[0].entry_s,reqs[0].entry_s+exo['K1'])
 
+    def test_entry_by_train_number(self):
+        # a train always late in Sep-Oct (p0 0) draws > 0; an unknown number falls back to the class distribution
+        p=copy.deepcopy(self.p);bt=p['entry_by_train'];self.assertTrue(bt['enabled'])
+        late=[no for no,t in bt['ITX_UP'].items() if t['p0']==0.][0]
+        n=NM.Noise(p,'t|1');self.assertTrue(all(n.entry('ITX','UP',train_no=late)>0 for _ in range(50)))
+        a=NM.Noise(p,'t|2');b=NM.Noise(p,'t|2');p2=copy.deepcopy(p);p2['entry_by_train']['enabled']=False;c=NM.Noise(p2,'t|2')
+        self.assertEqual([a.entry('ITX','UP',train_no='99999') for _ in range(30)],[c.entry('ITX','UP',train_no=late) for _ in range(30)])
+        self.assertEqual(len(bt['KTX_UP_arrival']),len(bt['KTX_UP_departure']))
+
 if __name__=='__main__':unittest.main()

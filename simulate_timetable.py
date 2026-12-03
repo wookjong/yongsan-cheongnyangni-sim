@@ -180,7 +180,7 @@ def apply_noise(reqs,dep_t,arr_t,info,seed,rec,params,ktx_up_source='arrival',sc
     for q in reqs:
         tid=q.train.id;r=info[tid];typ=r['type'];e=0.;first=r['rows'][0]['st']
         if typ in ('ITX','KTX'):
-            e=nz.entry(typ,r['direction'],ktx_up_source)
+            e=nz.entry(typ,r['direction'],ktx_up_source,r['train_no'] or ''.join(c for c in tid if c.isdigit()).zfill(5))
             if typ=='KTX' and r['direction']=='UP' and ktx_up_source=='arrival' and r['rows'][0]['stop']:
                 # delay is applied to the CR ARRIVAL; the planned CR departure stays a hold target and the dwell may
                 # shrink to KTX_MIN_DWELL_CR, so any extra departure delay is produced by the model (corridor ahead)
@@ -345,6 +345,8 @@ def export(date,path):
         add(tid,'ITX',d,stops[0],None,o,True,'',it['no'])
         for st in stops[1:]:
             a,b=it['profile'][st];add(tid,'ITX',d,st,o+a,o+b if st!=stops[-1] else None,True,'',it['no'])
+    if not any(r['종별'] in ('ITX','KTX') for r in out):
+        print(f'경고: {date}의 코레일 계획(ITX/KTX/화물)이 수집 자료에 없습니다(2026-09-01~11-30만 있음). 광역 열차만 내보냅니다.',file=sys.stderr)
     with open(path,'w',newline='',encoding='utf-8-sig') as f:
         w=csv.DictWriter(f,fieldnames=HEADER);w.writeheader();w.writerows(out)
     print(f'{date} 기준 시간표 {len({r["열차ID"] for r in out})}편, {len(out)}행 → {path}')
